@@ -38,8 +38,8 @@
     "readme.md"
   ],
   "scripts": {
-    "dev": "node src/index.js",
-    "start": "node dist/index.js",
+    "dev": "node src/index.js --strategy strategies/planA.json",
+    "start": "node dist/index.js --strategy strategies/planA.json",
     "allocation": "node dist/index.js --strategy strategies/planA.json",
     "build": "vite build",
     "prepack": "npm run build",
