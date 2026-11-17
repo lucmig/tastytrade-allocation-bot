@@ -34,7 +34,7 @@ export async function runBot(settings, logger) {
         logger.info("Successfully connected to tastytrade!");
 
         if (!(await isMarketOpen(client, logger)) && settings.paperTrade !== true) {
-            logger.error("Market is closed. Exiting bot cycle.\n");
+            logger.warn("Market is closed. Exiting bot cycle.\n");
             return;
         }
 
@@ -82,7 +82,7 @@ export async function runBot(settings, logger) {
         } else {
             logger.info("Cash Settled          : N/A");
         }
-        logger.info("-".repeat(50));
+        logger.info("=".repeat(50));
 
         if (availableCash == null) {
             logger.error("Unable to read settled cash. Aborting cycle.");
@@ -123,8 +123,8 @@ export async function runBot(settings, logger) {
     } catch (err) {
         logger.exception("Bot cycle failed", err);
     } finally {
-        logger.info("-".repeat(50));
-        logger.info("\n");
+        // logger.info("-".repeat(50));
+        // logger.info("\n");
     }
 }
 
@@ -183,6 +183,7 @@ async function executeBuys(client, accountNumber, stepAssets, dryRun, logger) {
             logger.info(`Current Price         : $${Number(asset.currentPrice).toFixed(2)}`);
             logger.info(`Target Weight         : ${(asset.targetWeight * 100).toFixed(2)}%`);
             logger.info(`Buy Units             : ${asset.buyUnits}`);
+            logger.info("=".repeat(50));
             await buy(client, accountNumber, asset, { dryRun, logger });
         } else {
             logger.info("No BUY order");
