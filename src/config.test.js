@@ -10,7 +10,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
     INSTRUMENT_TYPES,
     createAsset,
+    getSettings,
     loadStrategy,
+    parseReservedCash,
+    tradableCash,
     validateInstrumentType,
 } from "./config.js";
 
@@ -58,9 +61,9 @@ describe("validateInstrumentType", () => {
 
     it("rejects missing type", () => {
         expect(() =>
-            validateInstrumentType(undefined, { symbol: "BTCI" }),
+            validateInstrumentType(undefined, { symbol: "JEPQ" }),
         ).toThrow(/Missing instrument type/);
-        expect(() => validateInstrumentType("", { symbol: "BTCI" })).toThrow(
+        expect(() => validateInstrumentType("", { symbol: "JEPQ" })).toThrow(
             /Missing instrument type/,
         );
     });
@@ -95,7 +98,7 @@ describe("loadStrategy", () => {
                 {
                     step: 1,
                     assets: [
-                        { symbol: "BTCI", type: "Equity", target: 6000 },
+                        { symbol: "JEPQ", type: "Equity", target: 6000 },
                         { symbol: "BTC/USD", type: "Cryptocurrency", target: 1 },
                     ],
                 },
@@ -105,7 +108,7 @@ describe("loadStrategy", () => {
         const assets = loadStrategy(path);
         expect(assets).toHaveLength(2);
         expect(assets[0]).toMatchObject({
-            symbol: "BTCI",
+            symbol: "JEPQ",
             type: "Equity",
             target: 6000,
             step: 1,
@@ -122,12 +125,12 @@ describe("loadStrategy", () => {
             steps: [
                 {
                     step: 1,
-                    assets: [{ symbol: "BTCI", target: 6000 }],
+                    assets: [{ symbol: "JEPQ", target: 6000 }],
                 },
             ],
         });
 
-        expect(() => loadStrategy(path)).toThrow(/Missing instrument type.*BTCI/);
+        expect(() => loadStrategy(path)).toThrow(/Missing instrument type.*JEPQ/);
     });
 
     it("rejects invalid type values in strategy", () => {
@@ -135,36 +138,67 @@ describe("loadStrategy", () => {
             steps: [
                 {
                     step: 2,
-                    assets: [{ symbol: "DIVO", type: "ETF", target: 5000 }],
+                    assets: [{ symbol: "ARKK", type: "ETF", target: 5000 }],
                 },
             ],
         });
 
         expect(() => loadStrategy(path)).toThrow(
-            /Invalid instrument type "ETF".*DIVO.*step 2/,
+            /Invalid instrument type "ETF".*ARKK.*step 2/,
         );
     });
 
     it("rejects a top-level array", () => {
         const path = writeStrategy([
-            { step: 1, assets: [{ symbol: "BTCI", type: "Equity", target: 1 }] },
+            { step: 1, assets: [{ symbol: "JEPQ", type: "Equity", target: 1 }] },
         ]);
         expect(() => loadStrategy(path)).toThrow(/must be a JSON object/);
     });
 
     it("rejects an object without steps", () => {
-        const path = writeStrategy({ name: "planA" });
+        const path = writeStrategy({ name: "example" });
         expect(() => loadStrategy(path)).toThrow(/must have a "steps" array/);
     });
 
-    it("loads the repo planA strategy successfully", () => {
-        const planA = fileURLToPath(
-            new URL("../strategies/planA.json", import.meta.url),
+    it("loads the example strategy successfully", () => {
+        const example = fileURLToPath(
+            new URL("../strategy.example.json", import.meta.url),
         );
-        const assets = loadStrategy(planA);
+        const assets = loadStrategy(example);
         expect(assets.length).toBeGreaterThan(0);
         for (const asset of assets) {
             expect(INSTRUMENT_TYPES).toContain(asset.type);
         }
+    });
+});
+
+describe("RESERVED_CASH", () => {
+    const original = process.env.RESERVED_CASH;
+
+    afterEach(() => {
+        if (original === undefined) {
+            delete process.env.RESERVED_CASH;
+        } else {
+            process.env.RESERVED_CASH = original;
+        }
+    });
+
+    it("defaults to 0 when unset or invalid", () => {
+        expect(parseReservedCash(undefined)).toBe(0);
+        expect(parseReservedCash("")).toBe(0);
+        expect(parseReservedCash("nope")).toBe(0);
+        expect(parseReservedCash("-25")).toBe(0);
+    });
+
+    it("reads a positive reserve from the environment", () => {
+        process.env.RESERVED_CASH = "5000";
+        expect(getSettings().reservedCash).toBe(5000);
+    });
+
+    it("leaves the reserve unspent", () => {
+        expect(tradableCash(7200, 5000)).toBe(2200);
+        expect(tradableCash(5000, 5000)).toBe(0);
+        expect(tradableCash(1200, 5000)).toBe(0);
+        expect(tradableCash(1200, 0)).toBe(1200);
     });
 });

@@ -144,4 +144,5 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+# Personal strategy files stay local. The public sample is strategy.example.json.
 strategies/

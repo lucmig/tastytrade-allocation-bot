@@ -14,7 +14,7 @@ import { getSettings } from "./config.js";
 import { setupLogging } from "./logger.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DEFAULT_STRATEGY = resolve(__dirname, "../strategies/planA.json");
+const DEFAULT_STRATEGY = resolve(__dirname, "../strategy.example.json");
 
 /**
  * @param {string} value

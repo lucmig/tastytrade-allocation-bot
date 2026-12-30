@@ -38,9 +38,9 @@
     "readme.md"
   ],
   "scripts": {
-    "dev": "node src/index.js",
+    "dev": "node src/index.js --strategy strategy.example.json",
     "start": "node dist/index.js",
-    "allocation": "node dist/index.js --strategy strategies/planA.json",
+    "allocation": "node dist/index.js --strategy strategy.example.json",
     "build": "vite build",
     "prepack": "npm run build",
     "prepublishOnly": "npm test && npm run build",

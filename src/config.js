@@ -58,6 +58,7 @@ const INSTRUMENT_TYPE_SET = new Set(INSTRUMENT_TYPES);
  * @property {number} step
  * @property {Asset[]} assets
  * @property {boolean} dryRun
+ * @property {number} reservedCash
  * @property {() => { clientSecret: string | undefined, refreshToken: string | undefined, accountNumber: string | undefined }} credentials
  */
 
@@ -134,7 +135,7 @@ export function createAsset({
  *     {
  *       "step": 1,
  *       "assets": [
- *         { "symbol": "BTCI", "type": "Equity", "target": 6000 }
+ *         { "symbol": "JEPQ", "type": "Equity", "target": 7000 }
  *       ]
  *     }
  *   ]
@@ -198,12 +199,37 @@ function envBool(value) {
 }
 
 /**
+ * Cash kept on the account for withdrawals. Missing or invalid values are 0.
+ *
+ * @param {string | undefined} value
+ * @returns {number}
+ */
+export function parseReservedCash(value) {
+    if (value == null || String(value).trim() === "") return 0;
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0) return 0;
+    return amount;
+}
+
+/**
+ * Settled cash the bot may spend after leaving the reserve untouched.
+ *
+ * @param {number} availableCash
+ * @param {number} reservedCash
+ * @returns {number}
+ */
+export function tradableCash(availableCash, reservedCash) {
+    return Math.max(0, Number(availableCash) - Number(reservedCash));
+}
+
+/**
  * Build settings for a bot run.
  *
  * Env overrides:
  *   ALLOCATION_SANDBOX=true|false
  *   ALLOCATION_PAPER_TRADE=true|false
  *   ALLOCATION_STEP=1
+ *   RESERVED_CASH=0
  *
  * @param {{ strategyPath?: string }} [options]
  * @returns {Settings}
@@ -214,6 +240,7 @@ export function getSettings({ strategyPath } = {}) {
         ? true
         : envBool(process.env.ALLOCATION_PAPER_TRADE);
     const step = Number.parseInt(process.env.ALLOCATION_STEP ?? "1", 10);
+    const reservedCash = parseReservedCash(process.env.RESERVED_CASH);
 
     /** @type {Asset[]} */
     let assets = [];
@@ -225,6 +252,7 @@ export function getSettings({ strategyPath } = {}) {
         sandbox,
         paperTrade,
         step,
+        reservedCash,
         assets,
         get dryRun() {
             return this.paperTrade;

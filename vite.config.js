@@ -32,6 +32,7 @@ export default defineConfig({
             entry: {
                 index: resolve(__dirname, "src/index.js"),
                 bot: resolve(__dirname, "src/bot.js"),
+                "calc-trades": resolve(__dirname, "src/calc-trades.js"),
                 config: resolve(__dirname, "src/config.js"),
                 market: resolve(__dirname, "src/market.js"),
                 orders: resolve(__dirname, "src/orders.js"),

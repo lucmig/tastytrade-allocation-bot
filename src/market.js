@@ -70,11 +70,11 @@ export async function getMarketDataAsk(client, symbol, type) {
         `/market-data/${pathType}/${pathSymbol}`,
     );
     const data = unwrap(response);
-    const price = pick(data, "ask", "mark", "last", "mid");
-    if (price == null || Number.isNaN(Number(price))) {
+    const price = Number(pick(data, "ask", "mark", "last", "mid"));
+    if (!Number.isFinite(price) || price <= 0) {
         throw new Error(`No usable price for ${type} ${symbol}`);
     }
-    return Number(price);
+    return price;
 }
 
 /**

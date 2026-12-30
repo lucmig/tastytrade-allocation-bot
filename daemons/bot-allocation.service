@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/papa/bin/bot-allocation
-ExecStart=/home/papa/bin/bot-allocation/bin/bot-allocation --forever --strategy /home/papa/bin/bot-allocation/strategies/planA.json
+ExecStart=/home/papa/bin/bot-allocation/bin/bot-allocation --forever --strategy /home/papa/bin/bot-allocation/strategies/strategy.json
 EnvironmentFile=-/home/papa/.config/bot-allocation/.env
 Environment=ALLOCATION_LOG_FILE=/home/papa/logs/allocation.log
 Restart=on-failure

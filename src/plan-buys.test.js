@@ -2,13 +2,14 @@
  * Vitest coverage for greedy buy-planning (`planBuys`).
  *
  * The planner walks assets in order, adding one share at a time while
- * `(units + buyUnits) / totalUnits < targetWeight` and cash > price.
- * When totalUnits is 0, weight is treated as 0 so every underweight sleeve
- * is funded round-robin until cash runs out.
+ * `(units + buyUnits) / newTotalUnits <= targetWeight` and cash > price.
+ * Each planned share also increments `newTotalUnits`. When the running
+ * total is 0, weight is treated as 0 so every sleeve is funded round-robin
+ * until cash runs out or a sleeve moves above its target weight.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { planBuys } from "./bot.js";
+import { planBuys } from "./calc-trades.js";
 import { createAsset } from "./config.js";
 
 /** @returns {import('./logger.js').Logger} */
@@ -118,8 +119,8 @@ describe("planBuys", () => {
         });
 
         it("with holdings, buys only until target weight is reached", () => {
-            // Portfolio totalUnits=10 (other sleeves held outside this step list).
-            // targetWeight=0.5, units=2 → need buyUnits so (2+buy)/10 >= 0.5 → buyUnits >= 3
+            // Start: 2 of 10 shares, target 50%. Each buy grows the book:
+            // 8/16 = 0.5 still buys, then 9/17 > 0.5 stops. That is 7 buys.
             const assets = assetsFrom([
                 { symbol: "A", target: 50, units: 2, currentPrice: 10, targetWeight: 0.5 },
             ]);
@@ -127,11 +128,14 @@ describe("planBuys", () => {
 
             planBuys(assets, totalUnits, 10_000, logger);
 
-            expect(buyMap(assets)).toEqual({ A: 3 });
-            expect((2 + assets[0].buyUnits) / totalUnits).toBeGreaterThanOrEqual(0.5);
+            expect(buyMap(assets)).toEqual({ A: 7 });
+            expect((2 + 6) / (totalUnits + 6)).toBeLessThanOrEqual(0.5);
+            expect((2 + assets[0].buyUnits) / (totalUnits + assets[0].buyUnits)).toBeGreaterThan(0.5);
         });
 
-        it("does not buy when already at target weight", () => {
+        it("buys one more share when already at target weight", () => {
+            // 5/10 = 0.5, and the planner buys while weight <= target.
+            // One share later the book is 6/11, which is over 50%.
             const assets = assetsFrom([
                 { symbol: "A", target: 50, units: 5, currentPrice: 10, targetWeight: 0.5 },
             ]);
@@ -139,7 +143,8 @@ describe("planBuys", () => {
 
             planBuys(assets, totalUnits, 10_000, logger);
 
-            expect(buyMap(assets)).toEqual({ A: 0 });
+            expect(buyMap(assets)).toEqual({ A: 1 });
+            expect((5 + assets[0].buyUnits) / (totalUnits + assets[0].buyUnits)).toBeGreaterThan(0.5);
         });
 
         it("does not buy when overweight", () => {
@@ -216,20 +221,24 @@ describe("planBuys", () => {
             expect(buyMap(assets)).toEqual({ A: 0, B: 0 });
         });
 
-        it("with large cash and fixed totalUnits, fills both to target weight", () => {
-            // totalUnits=100; A 30→ need 20 more for 50%; B 40→ need 10 more for 50%
+        it("with holdings, funds the underweight sleeve and then the diluted sleeve", () => {
+            // Complete book of 100: A 30 / B 70, both targeting 50%.
+            // A stays underweight until B is diluted to 50%. Then both buy.
+            // cash 50 buys while cash > 1, so 49 shares, leftover 1.
             const assets = assetsFrom([
                 { symbol: "A", target: 50, units: 30, currentPrice: 1, targetWeight: 0.5 },
-                { symbol: "B", target: 50, units: 40, currentPrice: 1, targetWeight: 0.5 },
+                { symbol: "B", target: 50, units: 70, currentPrice: 1, targetWeight: 0.5 },
             ]);
             const totalUnits = 100;
+            const cash = 50;
 
-            planBuys(assets, totalUnits, 10_000, logger);
+            planBuys(assets, totalUnits, cash, logger);
 
-            expect(assets[0].buyUnits).toBe(20);
-            expect(assets[1].buyUnits).toBe(10);
-            expect((30 + assets[0].buyUnits) / totalUnits).toBeGreaterThanOrEqual(0.5);
-            expect((40 + assets[1].buyUnits) / totalUnits).toBeGreaterThanOrEqual(0.5);
+            expect(buyMap(assets)).toEqual({ A: 44, B: 5 });
+            expect(totalSpend(assets)).toBeLessThanOrEqual(cash);
+            const endTotal = totalUnits + assets[0].buyUnits + assets[1].buyUnits;
+            expect((30 + assets[0].buyUnits) / endTotal).toBeCloseTo(0.5, 2);
+            expect((70 + assets[1].buyUnits) / endTotal).toBeCloseTo(0.5, 2);
         });
     });
 
@@ -250,21 +259,21 @@ describe("planBuys", () => {
             expect(totalSpend(assets)).toBe(60);
         });
 
-        it("skips sleeves already at weight and funds only underweight ones", () => {
-            // totalUnits=100
-            // A: 40 units, target 40% → at target
-            // B: 20 units, target 30% → needs 10
-            // C: 10 units, target 30% → needs 20
+        it("skips an overweight sleeve and funds sleeves at or under target", () => {
+            // Complete book of 100: A 50% vs target 40% (overweight),
+            // B 20% vs 30%, C 30% vs 30%. cash 20 buys 19 shares.
             const assets = assetsFrom([
-                { symbol: "A", target: 40, units: 40, currentPrice: 1, targetWeight: 0.4 },
+                { symbol: "A", target: 40, units: 50, currentPrice: 1, targetWeight: 0.4 },
                 { symbol: "B", target: 30, units: 20, currentPrice: 1, targetWeight: 0.3 },
-                { symbol: "C", target: 30, units: 10, currentPrice: 1, targetWeight: 0.3 },
+                { symbol: "C", target: 30, units: 30, currentPrice: 1, targetWeight: 0.3 },
             ]);
             const totalUnits = 100;
+            const cash = 20;
 
-            planBuys(assets, totalUnits, 10_000, logger);
+            planBuys(assets, totalUnits, cash, logger);
 
-            expect(buyMap(assets)).toEqual({ A: 0, B: 10, C: 20 });
+            expect(buyMap(assets)).toEqual({ A: 0, B: 13, C: 6 });
+            expect(totalSpend(assets)).toBeLessThanOrEqual(cash);
         });
 
         it("with limited cash only partially funds the first underweight sleeves", () => {
@@ -296,9 +305,18 @@ describe("planBuys", () => {
 
             expect(totalSpend(assets)).toBeLessThanOrEqual(cash);
             expect(totalSpend(assets)).toBeGreaterThan(0);
-            // leftover cash must be <= min price among underweight (all are underweight)
-            const minPrice = Math.min(...assets.map((a) => a.currentPrice));
-            expect(cash - totalSpend(assets)).toBeLessThanOrEqual(minPrice);
+
+            // A sleeve that is already over its target is skipped even if
+            // leftover cash could buy it. Leftover cash must not cover any
+            // sleeve that is still at or under its target.
+            const endTotal = assets.reduce((sum, a) => sum + a.buyUnits, 0);
+            const leftover = cash - totalSpend(assets);
+            for (const asset of assets) {
+                const weight = (asset.units + asset.buyUnits) / endTotal;
+                if (weight <= asset.targetWeight) {
+                    expect(leftover).toBeLessThanOrEqual(asset.currentPrice);
+                }
+            }
         });
     });
 
@@ -325,7 +343,8 @@ describe("planBuys", () => {
 
         it("funds a subset of underweight sleeves among five holdings", () => {
             // totalUnits=100; equal 20% targets
-            // holdings: 25, 25, 20, 15, 15 → underweight D and E (need 5 each)
+            // holdings: 25, 25, 20, 15, 15. S0 and S1 are overweight.
+            // S2 is at target, so it still buys. cash 6 buys 5 shares.
             const holdings = [25, 25, 20, 15, 15];
             const assets = assetsFrom(
                 holdings.map((units, i) => ({
@@ -337,16 +356,18 @@ describe("planBuys", () => {
                 })),
             );
             const totalUnits = 100;
+            const cash = 6;
 
-            planBuys(assets, totalUnits, 10_000, logger);
+            planBuys(assets, totalUnits, cash, logger);
 
             expect(buyMap(assets)).toEqual({
                 S0: 0,
                 S1: 0,
-                S2: 0,
-                S3: 5,
-                S4: 5,
+                S2: 1,
+                S3: 2,
+                S4: 2,
             });
+            expect(totalSpend(assets)).toBeLessThanOrEqual(cash);
         });
 
         it("with tiny cash relative to many assets buys at most one of the first affordable", () => {
@@ -435,14 +456,15 @@ describe("planBuys", () => {
                 { symbol: "B", target: 50, units: 10, currentPrice: 1, targetWeight: 0.5 },
             ]);
             const totalUnits = 10;
+            // cash 5 buys 4 shares of A. B stays overweight at 10/14.
+            const cash = 5;
 
-            planBuys(assets, totalUnits, 100, logger);
+            planBuys(assets, totalUnits, cash, logger);
 
-            // After filling A to 5 buys: weight for A ends at (0+5)/10 = 0.5
-            expect(assets[0].buyUnits).toBe(5);
-            expect(assets[0].currentWeight).toBeCloseTo(0.5);
-            expect(assets[1].buyUnits).toBe(0);
-            expect(assets[1].currentWeight).toBeCloseTo(1);
+            const endTotal = totalUnits + assets[0].buyUnits + assets[1].buyUnits;
+            expect(buyMap(assets)).toEqual({ A: 4, B: 0 });
+            expect(assets[0].currentWeight).toBeCloseTo((0 + assets[0].buyUnits) / endTotal);
+            expect(assets[1].currentWeight).toBeCloseTo((10 + assets[1].buyUnits) / endTotal);
         });
     });
 });

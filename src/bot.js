@@ -1,8 +1,9 @@
 /**
- * Core allocation bot: rebalance portfolio sleeves toward target weights.
+ * Core allocation bot: spend settled cash on the strategy steps in order.
  */
 
-import { createClient, pick } from "./config.js";
+import { calcTrades } from "./calc-trades.js";
+import { createClient, pick, tradableCash } from "./config.js";
 import { getMarketDataAsk, isMarketOpen, sleep } from "./market.js";
 import { buy } from "./orders.js";
 
@@ -29,8 +30,16 @@ export async function runBot(settings, logger) {
 
         logger.info(`=====  ${new Date().toISOString()}  =====`);
         const client = createClient(settings);
+
         // Force token generation so we fail fast on bad credentials.
-        await client.httpClient.generateAccessToken();
+        try {
+            await client.httpClient.generateAccessToken();
+        }
+        catch (err) {
+            var reason = `${err.response?.data?.error_code}: ${err.response?.data?.error_description}`
+            logger.exception(reason, err)
+            return
+        }
         logger.info("Successfully connected to tastytrade!");
 
         if (!(await isMarketOpen(client, logger)) && settings.paperTrade !== true) {
@@ -59,10 +68,12 @@ export async function runBot(settings, logger) {
             pick(balances, "net-liquidating-value", "netLiquidatingValue") ?? 0,
         );
         const cash = pick(balances, "cash-balance", "cashBalance", "cash");
-        const availableCash = Math.min(
-            balances?.["equity-buying-power"] ?? 0,
-            balances?.["cash-settle-balance"] ?? 0,
-        );
+        const buyingPower = pick(balances, "equity-buying-power", "equityBuyingPower");
+        const settledCash = pick(balances, "cash-settle-balance", "cashSettleBalance");
+        const availableCash =
+            buyingPower == null || settledCash == null
+                ? null
+                : Math.min(Number(buyingPower), Number(settledCash));
 
         logger.info(`Account               : ${accountNumber}`);
         logger.info(`Account Type          : ${accountType}`);
@@ -82,6 +93,9 @@ export async function runBot(settings, logger) {
         } else {
             logger.info("Cash Settled          : N/A");
         }
+        logger.info(
+            `Cash Reserved         : $${Number(settings.reservedCash).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        );
         logger.info("=".repeat(50));
 
         if (availableCash == null) {
@@ -89,37 +103,46 @@ export async function runBot(settings, logger) {
             return;
         }
 
-        const stepAssets = settings.assets.filter((a) => a.step === settings.step);
-        if (stepAssets.length === 0) {
-            logger.warn(`No assets configured for step=${settings.step}`);
+        const cashForBuys = tradableCash(availableCash, settings.reservedCash);
+        logger.info(
+            `Cash For Buys         : $${cashForBuys.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        );
+        if (cashForBuys <= 0) {
+            logger.info("Settled cash is within the reserve. No buys this cycle.");
             return;
         }
 
-        const targetUnits = stepAssets.reduce((acc, a) => acc + a.target, 0);
-
-        for (const asset of stepAssets) {
-            asset.targetWeight = targetUnits ? asset.target / targetUnits : 0;
-
-            const pos = positions.find(
-                (p) => pick(p, "symbol") === asset.symbol,
-            );
-            asset.units = pos ? Number(pick(pos, "quantity") ?? 0) : 0;
-
-            asset.currentPrice = await getMarketDataAsk(
-                client,
-                asset.symbol,
-                asset.type,
-            );
-            await sleep(500); // avoid rate limits
+        const assets = settings.assets;
+        if (assets.length === 0) {
+            logger.warn("No assets configured in the strategy");
+            return;
         }
 
-        const totalUnits = stepAssets.reduce((acc, a) => acc + a.units, 0);
-        for (const asset of stepAssets) {
-            asset.totalUnits = totalUnits;
+        const quoted = new Map();
+        for (const asset of assets) {
+            const key = `${asset.type}:${asset.symbol}`;
+            if (!quoted.has(key)) {
+                try {
+                    const ask = await getMarketDataAsk(client, asset.symbol, asset.type);
+                    // Reserve a little above the ask so a market fill can land
+                    // slightly higher without spending past settled cash.
+                    quoted.set(key, ask * 1.01);
+                } catch (err) {
+                    logger.error(`Quote failed for ${asset.symbol}: ${err.message}`);
+                    quoted.set(key, 0);
+                }
+                await sleep(500); // avoid rate limits
+            }
+            asset.currentPrice = quoted.get(key);
         }
 
-        planBuys(stepAssets, totalUnits, Number(availableCash), logger);
-        await executeBuys(client, accountNumber, stepAssets, dryRun, logger);
+        const trades = calcTrades({
+            assets,
+            positions,
+            availableCash: cashForBuys,
+            logger,
+        });
+        await executeBuys(client, accountNumber, trades, dryRun, logger);
     } catch (err) {
         logger.exception("Bot cycle failed", err);
     } finally {
@@ -129,65 +152,48 @@ export async function runBot(settings, logger) {
 }
 
 /**
- * Greedily allocate settled cash to underweight sleeves one unit at a time.
- *
- * @param {import('./config.js').Asset[]} stepAssets
- * @param {number} totalUnits
- * @param {number} availableCash
+ * @param {import('@tastytrade/api').default} client
+ * @param {string} accountNumber
+ * @param {import('./calc-trades.js').Trade[]} trades
+ * @param {boolean} dryRun
  * @param {import('./logger.js').Logger} logger
  */
-export function planBuys(stepAssets, totalUnits, availableCash, logger) {
-    let outOfFunds = false;
-    let cash = availableCash;
-    let newTotalUnits = totalUnits;
-
-    while (!outOfFunds) {
-        let madeProgress = false;
-        for (const asset of stepAssets) {
-            const weight = newTotalUnits > 0 ? (asset.units + asset.buyUnits) / newTotalUnits : 0;
-            asset.currentWeight = weight;
-
-            if (weight <= asset.targetWeight && cash > asset.currentPrice) {
-                asset.buyUnits += 1;
-                cash -= Number(asset.currentPrice);
-                newTotalUnits += 1;
-                madeProgress = true;
-            } else if (weight <= asset.targetWeight && cash <= asset.currentPrice) {
-                if (asset.buyUnits === 0) {
-                    logger.info(`Not enough cash to buy ${asset.symbol}`);
-                }
-                outOfFunds = true;
-            }
+async function executeBuys(client, accountNumber, trades, dryRun, logger) {
+    for (const asset of mergeTrades(trades)) {
+        logger.info(asset.symbol);
+        logger.info("-".repeat(50));
+        logger.info(`Current Weight        : ${(asset.currentWeight * 100).toFixed(2)}%`);
+        logger.info(`Current Position      : ${asset.units}`);
+        logger.info(`Target Position       : ${asset.target}`);
+        logger.info(`Current Price         : $${Number(asset.currentPrice).toFixed(2)}`);
+        logger.info(`Target Weight         : ${(asset.targetWeight * 100).toFixed(2)}%`);
+        logger.info(`Buy Units             : ${asset.buyUnits}`);
+        logger.info("=".repeat(50));
+        try {
+            await buy(client, accountNumber, asset, { dryRun, logger });
+        } catch (err) {
+            logger.error(`Continuing with later buys after ${asset.symbol} failed`);
         }
-
-        if (!madeProgress) break;
     }
 }
 
 /**
- * @param {import('@tastytrade/api').default} client
- * @param {string} accountNumber
- * @param {import('./config.js').Asset[]} stepAssets
- * @param {boolean} dryRun
- * @param {import('./logger.js').Logger} logger
+ * Combine buys for the same symbol so a later additive step becomes one order.
+ *
+ * @param {import('./calc-trades.js').Trade[]} trades
+ * @returns {import('./calc-trades.js').Trade[]}
  */
-async function executeBuys(client, accountNumber, stepAssets, dryRun, logger) {
-    for (const asset of stepAssets) {
-        logger.info(asset.symbol);
-        logger.info("-".repeat(50));
-
-        if (asset.buyUnits > 0) {
-            logger.info(`Current Weight        : ${(asset.currentWeight * 100).toFixed(2)}%`);
-            logger.info(`Current Position      : ${asset.units}`);
-            logger.info(`Target Position       : ${asset.target}`);
-            logger.info(`Current Price         : $${Number(asset.currentPrice).toFixed(2)}`);
-            logger.info(`Target Weight         : ${(asset.targetWeight * 100).toFixed(2)}%`);
-            logger.info(`Buy Units             : ${asset.buyUnits}`);
-            logger.info("=".repeat(50));
-            await buy(client, accountNumber, asset, { dryRun, logger });
-        } else {
-            logger.info("No BUY order");
-            logger.info("-".repeat(50));
+function mergeTrades(trades) {
+    /** @type {Map<string, import('./calc-trades.js').Trade>} */
+    const bySymbol = new Map();
+    for (const trade of trades) {
+        const existing = bySymbol.get(trade.symbol);
+        if (!existing) {
+            bySymbol.set(trade.symbol, { ...trade });
+            continue;
         }
+        existing.buyUnits += trade.buyUnits;
+        existing.target += trade.target;
     }
+    return [...bySymbol.values()];
 }

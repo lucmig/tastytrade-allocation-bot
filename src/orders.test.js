@@ -5,7 +5,7 @@ import { createAsset } from "./config.js";
 describe("buildMarketBuyOrder", () => {
     it("uses kebab-case keys so nested legs survive SDK dasherize gaps", () => {
         const asset = createAsset({
-            symbol: "BTCI",
+            symbol: "JEPQ",
             type: "Equity",
             target: 6000,
             buyUnits: 13,
@@ -21,7 +21,7 @@ describe("buildMarketBuyOrder", () => {
             legs: [
                 {
                     "instrument-type": "Equity",
-                    symbol: "BTCI",
+                    symbol: "JEPQ",
                     action: "Buy to Open",
                     quantity: 13,
                 },
