@@ -1,0 +1,18 @@
+# Public image from GitHub Container Registry.
+# Copy .env.example to .env and fill in credentials before starting.
+#
+#   docker compose up -d
+#
+# Mount a private plan with:
+#   volumes:
+#     - ./strategy.json:/strategy/strategy.json:ro
+#   environment:
+#     STRATEGY: /strategy/strategy.json
+
+services:
+  allocation-bot:
+    image: ghcr.io/lucmig/tastytrade-allocation-bot:latest
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./logs:/app/logs

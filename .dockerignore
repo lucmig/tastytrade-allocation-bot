@@ -1,0 +1,17 @@
+.git
+.gitignore
+.vscode
+.cursor
+node_modules
+dist
+coverage
+logs
+*.log
+.env
+.env.*
+!.env.example
+strategies
+docs
+daemons
+**/*.test.js
+**/*.spec.js

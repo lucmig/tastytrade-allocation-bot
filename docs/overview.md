@@ -36,7 +36,7 @@ Live trading skips the cycle when the NYSE equity session is closed. Paper tradi
 
 ## Strategy and environment
 
-`strategy.example.json` is a short two-step sample of the strategy shape: a `steps` array, each step holding `assets` with `symbol`, `type`, and `target`. Personal strategy files stay local and are not part of the repo.
+`strategy.example.json` is a short three-step sample of the strategy shape: a `steps` array, each step holding `assets` with `symbol`, `type`, and `target`. Personal strategy files stay local and are not part of the repo.
 
 `.env.example` lists the live and sandbox OAuth fields plus `ALLOCATION_SANDBOX`, `ALLOCATION_PAPER_TRADE`, `RESERVED_CASH`, and optional `ALLOCATION_LOG_FILE`. The runtime loads credentials with `dotenv`. The daemon reads them from `~/.config/bot-allocation/.env`.
 
@@ -56,6 +56,10 @@ Live trading skips the cycle when the NYSE equity session is closed. Paper tradi
 
 ## Other files
 
-`readme.md` covers setup, CLI flags, environment variables, and a pointer to the strategy shape.
+`Dockerfile` builds a Node 24 image that installs production dependencies, copies the Vite `dist/` output, and starts the bot with `--forever`. `.dockerignore` keeps credentials, logs, and personal strategy files out of the build context.
+
+`.github/workflows/docker.yml` builds that image on GitHub Actions and publishes it to `ghcr.io/lucmig/tastytrade-allocation-bot`. `compose.yaml` pulls the same public image and mounts a local `.env` and log directory.
+
+`readme.md` covers setup, CLI flags, environment variables, Docker, and a pointer to the strategy shape.
 
 `.gitignore` keeps logs, `node_modules`, and other generated files out of git. `.env` is a local credentials file and is not part of the source tree documentation.

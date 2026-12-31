@@ -14,6 +14,8 @@
 
 # Allocation bot
 
+[![GHCR](https://img.shields.io/badge/ghcr.io-tastytrade--allocation--bot-blue)](https://github.com/lucmig/tastytrade-allocation-bot/pkgs/container/tastytrade-allocation-bot)
+
 This bot buys shares in a [tastytrade](https://tastytrade.com/) account according to a written plan. It is meant for accumulation: cash arrives from deposits or dividends, and the bot spends that cash on the next shares the plan still needs.
 
 It only buys. It does not sell, trim, or move money between positions. If a holding is already large enough, the bot leaves it alone.
@@ -66,6 +68,122 @@ node src/index.js --forever true --interval 1
 
 A one-shot run does a single cycle. `--forever` runs once immediately, then again every interval hours.
 
+## Docker
+
+A public image is published to [GitHub Container Registry](https://github.com/lucmig/tastytrade-allocation-bot/pkgs/container/tastytrade-allocation-bot) on every push to `main`. Hosting is free for a public GitHub repo.
+
+```bash
+docker pull ghcr.io/lucmig/tastytrade-allocation-bot:latest
+```
+
+That is the image to run on a home server or anywhere else. Credentials and a private plan stay on the host; they are not in the image.
+
+To build locally instead:
+
+```bash
+docker build -t tastytrade-allocation-bot .
+```
+
+### Environment file
+
+Create a `.env` next to the repo, or copy the sample and fill in the blanks:
+
+```bash
+cp .env.example .env
+```
+
+Live paper-trading sample:
+
+```bash
+# Live account
+TASTY_CLIENT_SECRET=your_live_client_secret
+TASTY_REFRESH_TOKEN=your_live_refresh_token
+TASTY_ACCOUNT_NUMBER=your_live_account_number
+
+ALLOCATION_SANDBOX=false
+ALLOCATION_PAPER_TRADE=true
+RESERVED_CASH=0
+ALLOCATION_LOG_FILE=/app/logs/allocation.log
+```
+
+Live orders use the same file with paper trading turned off:
+
+```bash
+ALLOCATION_SANDBOX=false
+ALLOCATION_PAPER_TRADE=false
+```
+
+Sandbox sample:
+
+```bash
+TASTY_CLIENT_SECRET_SANDBOX=your_sandbox_client_secret
+TASTY_REFRESH_TOKEN_SANDBOX=your_sandbox_refresh_token
+TASTY_ACCOUNT_NUMBER_SANDBOX=your_sandbox_account_number
+
+ALLOCATION_SANDBOX=true
+ALLOCATION_PAPER_TRADE=true
+RESERVED_CASH=0
+ALLOCATION_LOG_FILE=/app/logs/allocation.log
+```
+
+The bot needs the client secret, refresh token, and account number for the environment you select. `ALLOCATION_PAPER_TRADE` defaults to `true` if it is missing, so live buys happen only when it is set to `false`. Keep `.env` on the host and pass it with `--env-file`. Do not copy it into the image.
+
+### Usage
+
+One paper-trading cycle against the sample strategy:
+
+```bash
+docker run --rm --env-file .env \
+  ghcr.io/lucmig/tastytrade-allocation-bot:latest --forever false
+```
+
+Keep the container running and check once an hour:
+
+```bash
+docker run -d --name allocation-bot --restart unless-stopped --env-file .env \
+  -v "$PWD/logs:/app/logs" \
+  ghcr.io/lucmig/tastytrade-allocation-bot:latest
+```
+
+Or use the compose file in this repo:
+
+```bash
+docker compose up -d
+```
+
+Follow the logs, then stop the container:
+
+```bash
+docker logs -f allocation-bot
+docker stop allocation-bot
+```
+
+Run a private plan by mounting the file and pointing `STRATEGY` at the path inside the container:
+
+```bash
+docker run -d --name allocation-bot --restart unless-stopped --env-file .env \
+  -e STRATEGY=/strategy/strategy.json \
+  -v "$PWD/strategies/strategy.json:/strategy/strategy.json:ro" \
+  -v "$PWD/logs:/app/logs" \
+  ghcr.io/lucmig/tastytrade-allocation-bot:latest
+```
+
+Change the interval, or run a single live cycle, by adding CLI flags after the image name:
+
+```bash
+docker run --rm --env-file .env \
+  ghcr.io/lucmig/tastytrade-allocation-bot:latest --forever true --interval 2
+
+docker run --rm --env-file .env \
+  -e STRATEGY=/strategy/strategy.json \
+  -v "$PWD/strategies/strategy.json:/strategy/strategy.json:ro" \
+  ghcr.io/lucmig/tastytrade-allocation-bot:latest --forever false
+```
+
+The image already starts with `--forever --interval 1`. Extra flags after the image name replace those defaults.
+
+The first published package on GHCR is private until you open **Packages → tastytrade-allocation-bot → Package settings → Change visibility → Public**. Do that once after the first successful Actions run.
+
 ## CLI
 
 | Option | Description |
@@ -82,9 +200,13 @@ A one-shot run does a single cycle. `--forever` runs once immediately, then agai
 | `ALLOCATION_PAPER_TRADE` | `true` | Dry-run orders. Set to `false` for live buys. |
 | `RESERVED_CASH` | `0` | Cash left on the account. The bot spends only settled cash above this amount. |
 | `ALLOCATION_LOG_FILE` | `allocation.log` | Log file path. |
-| `TASTY_CLIENT_SECRET` | | Live OAuth client secret. |
-| `TASTY_REFRESH_TOKEN` | | Live OAuth refresh token. |
-| `TASTY_ACCOUNT_NUMBER` | | Live account number. |
+| `STRATEGY` | `strategy.example.json` | Strategy file path. The Docker image defaults to `/app/strategy.example.json`. |
+| `TASTY_CLIENT_SECRET` | | Live OAuth client secret. Required unless sandbox mode is on. |
+| `TASTY_REFRESH_TOKEN` | | Live OAuth refresh token. Required unless sandbox mode is on. |
+| `TASTY_ACCOUNT_NUMBER` | | Live account number. Required unless sandbox mode is on. |
+| `TASTY_CLIENT_SECRET_SANDBOX` | | Sandbox OAuth client secret. |
+| `TASTY_REFRESH_TOKEN_SANDBOX` | | Sandbox OAuth refresh token. |
+| `TASTY_ACCOUNT_NUMBER_SANDBOX` | | Sandbox account number. |
 
 Sandbox credentials use the `_SANDBOX` suffix. `ALLOCATION_STEP` is still read from the environment, and the live cycle fills every step in the strategy file.
 
@@ -100,13 +222,20 @@ A strategy file is a `steps` array. Each step has a number and a list of assets.
     {
       "step": 1,
       "assets": [
-        { "symbol": "JEPQ", "type": "Equity", "target": 7000 },
-        { "symbol": "VOO", "type": "Equity", "target": 1000 }
+        { "symbol": "JEPQ", "type": "Equity", "target": 7000 }
       ]
     },
     {
       "step": 2,
       "assets": [
+        { "symbol": "VOO", "type": "Equity", "target": 500 },
+        { "symbol": "SGOV", "type": "Equity", "target": 500 }
+      ]
+    },
+    {
+      "step": 3,
+      "assets": [
+        { "symbol": "JEPQ", "type": "Equity", "target": 2000 },
         { "symbol": "ARKK", "type": "Equity", "target": 2000 }
       ]
     }

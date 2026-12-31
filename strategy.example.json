@@ -7,17 +7,32 @@
                     "symbol": "JEPQ",
                     "type": "Equity",
                     "target": 7000
-                },
-                {
-                    "symbol": "VOO",
-                    "type": "Equity",
-                    "target": 1000
                 }
             ]
         },
         {
             "step": 2,
             "assets": [
+                {
+                    "symbol": "VOO",
+                    "type": "Equity",
+                    "target": 500
+                },
+                {
+                    "symbol": "SGOV",
+                    "type": "Equity",
+                    "target": 500
+                }
+            ]
+        },
+        {
+            "step": 3,
+            "assets": [
+                {
+                    "symbol": "JEPQ",
+                    "type": "Equity",
+                    "target": 2000
+                },
                 {
                     "symbol": "ARKK",
                     "type": "Equity",
