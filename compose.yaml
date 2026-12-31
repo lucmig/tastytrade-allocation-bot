@@ -11,7 +11,7 @@
 
 services:
   allocation-bot:
-    image: ghcr.io/lucmig/tastytrade-allocation-bot:latest
+    image: ghcr.io/lucmig/tastytrade-allocation-bot:0.1.0
     restart: unless-stopped
     env_file: .env
     volumes:

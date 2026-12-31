@@ -58,7 +58,7 @@ Live trading skips the cycle when the NYSE equity session is closed. Paper tradi
 
 `Dockerfile` builds a Node 24 image that installs production dependencies, copies the Vite `dist/` output, and starts the bot with `--forever`. `.dockerignore` keeps credentials, logs, and personal strategy files out of the build context.
 
-`.github/workflows/docker.yml` builds that image on GitHub Actions and publishes it to `ghcr.io/lucmig/tastytrade-allocation-bot`. `compose.yaml` pulls the same public image and mounts a local `.env` and log directory.
+`.github/workflows/docker.yml` builds that image on GitHub Actions and publishes it to `ghcr.io/lucmig/tastytrade-allocation-bot` as `latest` and as the version in `package.json` (currently `0.1.0`). `compose.yaml` pulls the same public image and mounts a local `.env` and log directory.
 
 `readme.md` covers setup, CLI flags, environment variables, Docker, and a pointer to the strategy shape.
 

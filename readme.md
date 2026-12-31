@@ -70,9 +70,10 @@ A one-shot run does a single cycle. `--forever` runs once immediately, then agai
 
 ## Docker
 
-A public image is published to [GitHub Container Registry](https://github.com/lucmig/tastytrade-allocation-bot/pkgs/container/tastytrade-allocation-bot) on every push to `main`. Hosting is free for a public GitHub repo.
+A public image is published to [GitHub Container Registry](https://github.com/lucmig/tastytrade-allocation-bot/pkgs/container/tastytrade-allocation-bot) on every push to `main`. Hosting is free for a public GitHub repo. Tags follow `package.json` (`0.1.0`, `0.1`) plus `latest`.
 
 ```bash
+docker pull ghcr.io/lucmig/tastytrade-allocation-bot:0.1.0
 docker pull ghcr.io/lucmig/tastytrade-allocation-bot:latest
 ```
 
